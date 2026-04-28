@@ -1,0 +1,69 @@
+{
+  "type": "FeatureCollection",
+  "metadata": {
+    "source": "Sample DGCA-style no-fly zones for Delhi NCR (illustrative, NOT operational data).",
+    "crs": "EPSG:4326 (WGS84)"
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "IGI Airport CTR (5 km)",
+        "kind": "airport",
+        "severity": "CRITICAL",
+        "min_alt_m": 0,
+        "max_alt_m": 1500
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.0500, 28.5400],
+          [77.1400, 28.5400],
+          [77.1400, 28.6000],
+          [77.0500, 28.6000],
+          [77.0500, 28.5400]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Rashtrapati Bhavan VVIP Zone",
+        "kind": "government",
+        "severity": "CRITICAL",
+        "min_alt_m": 0,
+        "max_alt_m": 5000
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.1900, 28.6100],
+          [77.2200, 28.6100],
+          [77.2200, 28.6250],
+          [77.1900, 28.6250],
+          [77.1900, 28.6100]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Connaught Place dense urban",
+        "kind": "urban_dense",
+        "severity": "WARN",
+        "min_alt_m": 0,
+        "max_alt_m": 60
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.2150, 28.6280],
+          [77.2280, 28.6280],
+          [77.2280, 28.6360],
+          [77.2150, 28.6360],
+          [77.2150, 28.6280]
+        ]]
+      }
+    }
+  ]
+}

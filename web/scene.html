@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>UAV Deconfliction — 3D Sim</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%; background: #060912; color: #d4e7f4;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      overflow: hidden;
+    }
+    #stage { position: fixed; inset: 0; }
+
+    /* HUD panels */
+    .panel {
+      position: fixed; pointer-events: none;
+      background: rgba(8, 18, 28, 0.78);
+      border: 1px solid rgba(108, 210, 255, 0.25);
+      border-radius: 6px; padding: 12px 14px; backdrop-filter: blur(6px);
+    }
+    .panel.controls { pointer-events: auto; }
+
+    #hud-top {
+      top: 14px; left: 14px; min-width: 280px;
+    }
+    #hud-top h1 {
+      font-size: 13px; color: #6cd2ff; letter-spacing: 0.08em;
+      text-transform: uppercase; margin-bottom: 8px; font-weight: 600;
+    }
+    .stat { display: flex; justify-content: space-between; font-size: 12px;
+            padding: 3px 0; border-bottom: 1px dashed rgba(108, 210, 255, 0.12); }
+    .stat:last-child { border: 0; }
+    .stat b { color: #fff; }
+    .badge { padding: 2px 9px; border-radius: 999px; font-weight: 700;
+             font-size: 10px; letter-spacing: 0.05em; }
+    .badge.clear   { background: #0e9f6e; color: white; }
+    .badge.conflict{ background: #b53846; color: white; }
+
+    #hud-right {
+      top: 14px; right: 14px; width: 240px;
+    }
+    #hud-right h2 {
+      font-size: 11px; color: #6cd2ff; text-transform: uppercase;
+      letter-spacing: 0.08em; margin-bottom: 6px;
+    }
+    .legend-row { display: flex; align-items: center; font-size: 11px;
+                  margin: 4px 0; gap: 8px; }
+    .swatch { width: 14px; height: 14px; border-radius: 2px; }
+
+    #hud-bottom {
+      bottom: 14px; left: 14px; right: 14px; pointer-events: auto;
+      display: flex; gap: 14px; align-items: center;
+    }
+    #hud-bottom button {
+      background: #1c4566; border: 0; color: #fff; font-weight: 700;
+      padding: 8px 14px; border-radius: 4px; cursor: pointer; font-size: 12px;
+    }
+    #hud-bottom button:hover { background: #2a5d87; }
+    #hud-bottom button.primary { background: #0e9f6e; }
+    #hud-bottom button.primary:hover { background: #12b97f; }
+    #scrubber { flex: 1; height: 6px; -webkit-appearance: none;
+                appearance: none; background: #143b54; border-radius: 3px; }
+    #scrubber::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 14px; height: 14px;
+      border-radius: 50%; background: #6cd2ff; cursor: pointer;
+      box-shadow: 0 0 8px rgba(108, 210, 255, 0.7);
+    }
+    #t-label {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      min-width: 120px; text-align: right; font-size: 12px; color: #6cd2ff;
+    }
+
+    #demo-picker {
+      position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+      pointer-events: auto; display: flex; gap: 6px;
+    }
+    #demo-picker button {
+      background: rgba(8, 18, 28, 0.78); border: 1px solid rgba(108, 210, 255, 0.25);
+      color: #d4e7f4; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 11px;
+    }
+    #demo-picker button:hover { background: rgba(28, 69, 102, 0.95); color: #fff; }
+
+    #toast {
+      position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%);
+      background: rgba(181, 56, 70, 0.95); padding: 10px 18px; border-radius: 6px;
+      font-size: 13px; opacity: 0; transition: opacity 0.3s; pointer-events: none;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+
+  <div class="panel" id="hud-top">
+    <h1>Mission Status</h1>
+    <div class="stat"><span>Status</span><b id="s-status"><span class="badge clear">—</span></b></div>
+    <div class="stat"><span>Primary alt</span><b id="s-alt">—</b></div>
+    <div class="stat"><span>Primary speed</span><b id="s-speed">—</b></div>
+    <div class="stat"><span>Active drones</span><b id="s-drones">—</b></div>
+    <div class="stat"><span>Conflicts</span><b id="s-conflicts">—</b></div>
+    <div class="stat"><span>Geofence breaches</span><b id="s-geofence">—</b></div>
+    <div class="stat"><span>Algorithm</span><b id="s-algo">closed_form_ccd</b></div>
+  </div>
+
+  <div class="panel" id="hud-right">
+    <h2>Legend</h2>
+    <div class="legend-row"><div class="swatch" style="background:#1f7ad9"></div>Primary mission</div>
+    <div class="legend-row"><div class="swatch" style="background:#e08e3c"></div>Other drones</div>
+    <div class="legend-row"><div class="swatch" style="background:#0e9f6e"></div>Resolved path</div>
+    <div class="legend-row"><div class="swatch" style="background:rgba(255,68,68,0.5)"></div>No-fly zone</div>
+    <div class="legend-row"><div class="swatch" style="background:#b53846; border-radius:50%"></div>Active conflict</div>
+  </div>
+
+  <div id="demo-picker">
+    <button data-demo="crossing">Crossing conflict</button>
+    <button data-demo="parallel">Safe parallel</button>
+    <button data-demo="geofence">Airport breach</button>
+    <button data-demo="resolved">With resolver</button>
+  </div>
+
+  <div class="panel controls" id="hud-bottom">
+    <button id="play" class="primary">⏸ Pause</button>
+    <button id="restart">⟲ Restart</button>
+    <input id="scrubber" type="range" min="0" max="1000" value="0" step="1" />
+    <span id="t-label">t = 0.0 s</span>
+    <button id="speed-btn">1x</button>
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- Three.js + OrbitControls via ESM CDN -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+    const API = location.origin;
+    const canvas = document.getElementById("stage");
+
+    // ── Renderer / scene / camera ────────────────────────────────────────
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x06121a);
+    scene.fog = new THREE.Fog(0x06121a, 200, 1200);
+
+    const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 5000);
+    camera.position.set(140, 110, 160);
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.target.set(50, 30, 0);
+
+    function resize() {
+      const w = window.innerWidth, h = window.innerHeight;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener("resize", resize); resize();
+
+    // ── Lighting + ground ────────────────────────────────────────────────
+    scene.add(new THREE.AmbientLight(0x4060a0, 0.45));
+
+    const sun = new THREE.DirectionalLight(0xfff2cc, 1.05);
+    sun.position.set(180, 240, 120);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.left = -300;
+    sun.shadow.camera.right = 300;
+    sun.shadow.camera.top = 300;
+    sun.shadow.camera.bottom = -300;
+    scene.add(sun);
+
+    // Ground plane (terrain feel via subtle grid + radial gradient texture)
+    const groundGeo = new THREE.PlaneGeometry(2000, 2000);
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: 0x162b40, metalness: 0.05, roughness: 0.95,
+    });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const grid = new THREE.GridHelper(2000, 100, 0x1c4566, 0x0d2235);
+    grid.position.y = 0.02;
+    scene.add(grid);
+
+    // Compass (red = N axis line on the ground)
+    const axes = new THREE.AxesHelper(40);
+    axes.position.set(0, 0.05, 0);
+    scene.add(axes);
+
+    // ── Drone factory: simple but recognisable quadcopter ─────────────────
+    function makeDrone(color) {
+      const group = new THREE.Group();
+
+      // Body (rounded box look using a flat sphere)
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color, metalness: 0.7, roughness: 0.35,
+      });
+      const body = new THREE.Mesh(new THREE.SphereGeometry(1.6, 24, 16), bodyMat);
+      body.scale.set(1.0, 0.45, 1.4);
+      body.castShadow = true;
+      group.add(body);
+
+      // Four arms + props
+      const armMat = new THREE.MeshStandardMaterial({ color: 0x1d2632, metalness: 0.4, roughness: 0.6 });
+      const propMat = new THREE.MeshStandardMaterial({ color: 0x99c4e0, transparent: true, opacity: 0.75 });
+      const props = [];
+      const positions = [[2.4, 0, 2.0], [-2.4, 0, 2.0], [2.4, 0, -2.0], [-2.4, 0, -2.0]];
+      for (const [x, y, z] of positions) {
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.6), armMat);
+        arm.position.set(x * 0.6, 0.05, z * 0.6);
+        group.add(arm);
+
+        const prop = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.12, 6, 24), propMat);
+        prop.rotation.x = Math.PI / 2;
+        prop.position.set(x, 0.45, z);
+        group.add(prop);
+        props.push(prop);
+      }
+
+      // Light underneath (so user can see drone state)
+      const light = new THREE.PointLight(color, 0.6, 25, 2.2);
+      light.position.set(0, -0.6, 0);
+      group.add(light);
+
+      group.userData.props = props;
+      group.userData.color = color;
+      return group;
+    }
+
+    function makePathLine(points, color, dashed = false) {
+      const geo = new THREE.BufferGeometry().setFromPoints(points);
+      const mat = dashed
+        ? new THREE.LineDashedMaterial({ color, dashSize: 4, gapSize: 2, linewidth: 2 })
+        : new THREE.LineBasicMaterial({ color, linewidth: 2 });
+      const line = new THREE.Line(geo, mat);
+      if (dashed) line.computeLineDistances();
+      return line;
+    }
+
+    // ── Mission state ─────────────────────────────────────────────────────
+    let scenePayload = null;
+    let drones = [];      // [{group, path, color}]
+    let conflictMarkers = [];
+    let geofenceMeshes = [];
+    let resolvedLine = null;
+    let pathLines = [];
+    let primaryHistoryLine = null;
+    let primaryHistoryPts = [];
+    let trailPoints = [];
+
+    // playback
+    let tNow = 0, tStart = 0, tEnd = 60;
+    let playing = true;
+    let speed = 1.0;
+
+    function clearScene() {
+      for (const d of drones) scene.remove(d.group);
+      for (const m of conflictMarkers) scene.remove(m);
+      for (const z of geofenceMeshes) scene.remove(z);
+      for (const l of pathLines) scene.remove(l);
+      if (resolvedLine) scene.remove(resolvedLine);
+      if (primaryHistoryLine) scene.remove(primaryHistoryLine);
+      drones = []; conflictMarkers = []; geofenceMeshes = [];
+      pathLines = []; resolvedLine = null;
+      primaryHistoryLine = null; primaryHistoryPts = [];
+    }
+
+    function applyScene(payload) {
+      clearScene();
+      scenePayload = payload;
+      tStart = payload.time.start;
+      tEnd = payload.time.end;
+      tNow = tStart;
+
+      // Geofence walls
+      for (const z of payload.geofence) {
+        for (const ring of z.rings) {
+          if (ring.length < 3) continue;
+          const shape = new THREE.Shape(ring.map(([e, n]) => new THREE.Vector2(e, n)));
+          const minA = z.min_alt_m || 0;
+          const maxA = Math.min(z.max_alt_m || 200, 400);
+          const extrude = Math.max(maxA - minA, 5);
+          const geo = new THREE.ExtrudeGeometry(shape, { depth: extrude, bevelEnabled: false });
+          geo.rotateX(-Math.PI / 2);
+          const color = z.severity === "CRITICAL" ? 0xff4444 : 0xffb84d;
+          const mat = new THREE.MeshStandardMaterial({
+            color, transparent: true, opacity: 0.18, side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          const wall = new THREE.Mesh(geo, mat);
+          wall.position.y = minA;
+          // Edge outline
+          const edges = new THREE.EdgesGeometry(geo);
+          const edgeMat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.7 });
+          const wire = new THREE.LineSegments(edges, edgeMat);
+          wire.position.y = minA;
+          scene.add(wall); scene.add(wire);
+          geofenceMeshes.push(wall, wire);
+        }
+      }
+
+      // Primary mission drone
+      const primaryGroup = makeDrone(0x4ea3ff);
+      scene.add(primaryGroup);
+      drones.push({ group: primaryGroup, path: payload.primary, color: 0x4ea3ff, isPrimary: true });
+
+      // Path polyline for primary
+      pathLines.push(addPathLine(payload.primary, 0x1f7ad9, false));
+
+      // Other drones
+      const otherColors = [0xe08e3c, 0xc560d4, 0xf06464, 0x4dd2c4, 0xd4c560];
+      payload.others.forEach((path, i) => {
+        const c = otherColors[i % otherColors.length];
+        const g = makeDrone(c);
+        scene.add(g);
+        drones.push({ group: g, path, color: c, isPrimary: false });
+        pathLines.push(addPathLine(path, c, true));
+      });
+
+      // Resolution path (green dashed)
+      if (payload.resolution && payload.resolution.new_mission) {
+        const pts = payload.resolution.new_mission.map(wp => xyzToVec(wp));
+        resolvedLine = makePathLine(pts, 0x0eff8a, true);
+        scene.add(resolvedLine);
+      }
+
+      // Update HUD
+      const sum = payload.summary || {};
+      setStatus(payload.status, sum);
+
+      // Center camera on mission bbox
+      fitCameraToMission(payload);
+
+      // Reset history trail
+      primaryHistoryPts = [];
+      const trailGeo = new THREE.BufferGeometry();
+      const trailMat = new THREE.LineBasicMaterial({ color: 0x6cd2ff, transparent: true, opacity: 0.85 });
+      primaryHistoryLine = new THREE.Line(trailGeo, trailMat);
+      scene.add(primaryHistoryLine);
+    }
+
+    function addPathLine(path, color, dashed) {
+      const pts = path.map(wp => xyzToVec(wp));
+      const line = makePathLine(pts, color, dashed);
+      scene.add(line);
+      return line;
+    }
+
+    function xyzToVec(wp) {
+      // World axes: X = east, Y = up, Z = -north (so positive north goes "into screen")
+      return new THREE.Vector3(wp.x ?? 0, wp.z ?? 0, -(wp.y ?? 0));
+    }
+
+    function fitCameraToMission(p) {
+      const all = [...p.primary, ...p.others.flat()];
+      if (!all.length) return;
+      const xs = all.map(w => w.x), ys = all.map(w => w.y), zs = all.map(w => w.z ?? 0);
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+      const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+      const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+      const span = Math.max(
+        Math.max(...xs) - Math.min(...xs),
+        Math.max(...ys) - Math.min(...ys),
+        80,
+      );
+      controls.target.set(cx, cz, -cy);
+      camera.position.set(cx + span * 1.1, cz + span * 0.9, -cy + span * 1.1);
+    }
+
+    // Interpolation
+    function interpolate(path, t) {
+      if (!path || !path.length) return null;
+      if (t <= path[0].time) return path[0];
+      if (t >= path[path.length - 1].time) return path[path.length - 1];
+      for (let i = 0; i < path.length - 1; i++) {
+        const a = path[i], b = path[i + 1];
+        if (t >= a.time && t <= b.time) {
+          const f = (t - a.time) / (b.time - a.time || 1);
+          return {
+            x: a.x + f * (b.x - a.x),
+            y: a.y + f * (b.y - a.y),
+            z: (a.z ?? 0) + f * ((b.z ?? 0) - (a.z ?? 0)),
+            time: t,
+          };
+        }
+      }
+      return path[path.length - 1];
+    }
+
+    // ── Conflict bubbles (appear during their time window) ────────────────
+    function refreshConflictMarkers(t) {
+      // Remove old
+      for (const m of conflictMarkers) scene.remove(m);
+      conflictMarkers = [];
+      if (!scenePayload) return;
+      const r = scenePayload.safety_radius || 5;
+      for (const c of scenePayload.conflicts) {
+        if (t >= c.t_enter - 0.5 && t <= c.t_exit + 0.5) {
+          const pos = new THREE.Vector3(c.location[0], c.location[2], -c.location[1]);
+          const sphere = new THREE.Mesh(
+            new THREE.SphereGeometry(r * 0.9, 24, 16),
+            new THREE.MeshBasicMaterial({
+              color: 0xb53846, transparent: true, opacity: 0.32, depthWrite: false,
+            }),
+          );
+          sphere.position.copy(pos);
+          scene.add(sphere); conflictMarkers.push(sphere);
+
+          const pulse = new THREE.Mesh(
+            new THREE.SphereGeometry(r * 1.4, 24, 16),
+            new THREE.MeshBasicMaterial({
+              color: 0xff7280, transparent: true, opacity: 0.18, depthWrite: false,
+              wireframe: true,
+            }),
+          );
+          pulse.position.copy(pos);
+          pulse.userData.basePulseT = t;
+          scene.add(pulse); conflictMarkers.push(pulse);
+        }
+      }
+    }
+
+    // ── HUD updates ──────────────────────────────────────────────────────
+    function setStatus(status, summary) {
+      const badge = status === "clear"
+        ? `<span class="badge clear">CLEAR</span>`
+        : `<span class="badge conflict">CONFLICT</span>`;
+      document.getElementById("s-status").innerHTML = badge;
+      document.getElementById("s-conflicts").textContent = summary.total_conflicts ?? 0;
+      document.getElementById("s-geofence").textContent = summary.geofence_violations ?? 0;
+      document.getElementById("s-drones").textContent =
+        ((scenePayload?.others?.length) ?? 0) + 1;
+      document.getElementById("s-algo").textContent =
+        `${summary.algorithm || "—"} / ${summary.spatial_index || "—"}`;
+    }
+
+    function updateLiveStats(t) {
+      if (!drones.length) return;
+      const primary = drones[0];
+      const wp = interpolate(primary.path, t);
+      if (!wp) return;
+      document.getElementById("s-alt").textContent = `${(wp.z ?? 0).toFixed(1)} m`;
+      // approximate speed
+      const wpAhead = interpolate(primary.path, t + 0.5);
+      if (wpAhead) {
+        const dx = wpAhead.x - wp.x, dy = wpAhead.y - wp.y, dz = (wpAhead.z ?? 0) - (wp.z ?? 0);
+        const v = Math.sqrt(dx*dx + dy*dy + dz*dz) / 0.5;
+        document.getElementById("s-speed").textContent = `${v.toFixed(1)} m/s`;
+      }
+    }
+
+    // ── Animation loop ────────────────────────────────────────────────────
+    let lastFrame = performance.now();
+    function tick() {
+      requestAnimationFrame(tick);
+      const now = performance.now();
+      const dt = (now - lastFrame) / 1000;
+      lastFrame = now;
+
+      if (playing && scenePayload) {
+        tNow += dt * speed;
+        if (tNow > tEnd + 1.5) tNow = tStart;
+      }
+
+      // Update drone positions + spinning props + light pulse
+      for (const d of drones) {
+        const wp = interpolate(d.path, tNow);
+        if (wp) {
+          d.group.position.set(wp.x, wp.z ?? 0, -wp.y);
+          // Heading
+          const ahead = interpolate(d.path, tNow + 0.4);
+          if (ahead) {
+            const yaw = Math.atan2(-(ahead.y - wp.y), ahead.x - wp.x);
+            d.group.rotation.y = yaw;
+          }
+        }
+        // Spin props
+        for (const p of d.group.userData.props) p.rotation.z += 0.6 + Math.random() * 0.1;
+      }
+
+      // Update primary trail
+      if (drones.length && primaryHistoryLine) {
+        const p = drones[0].group.position;
+        primaryHistoryPts.push(p.clone());
+        if (primaryHistoryPts.length > 600) primaryHistoryPts.shift();
+        primaryHistoryLine.geometry.setFromPoints(primaryHistoryPts);
+      }
+
+      // Conflict bubbles + pulse
+      refreshConflictMarkers(tNow);
+      for (const m of conflictMarkers) {
+        if (m.material && m.material.wireframe) {
+          const s = 1 + 0.15 * Math.sin(tNow * 6);
+          m.scale.setScalar(s);
+        }
+      }
+
+      // Scrubber + label
+      const t01 = (tNow - tStart) / Math.max(0.001, tEnd - tStart);
+      document.getElementById("scrubber").value = Math.round(t01 * 1000);
+      document.getElementById("t-label").textContent = `t = ${tNow.toFixed(1)} s`;
+
+      updateLiveStats(tNow);
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    tick();
+
+    // ── Demos ────────────────────────────────────────────────────────────
+    const demos = {
+      crossing: {
+        primary: [
+          { x: -80, y: 0, z: 40, time: 0 },
+          { x: 80,  y: 0, z: 40, time: 30 },
+        ],
+        others: [[
+          { x: 0, y: -80, z: 40, time: 0 },
+          { x: 0, y: 80,  z: 40, time: 30 },
+        ]],
+        safety_radius: 8.0, max_speed_mps: 25.0, max_climb_mps: 8.0,
+        no_fly_zones: null, resolve: false,
+      },
+      parallel: {
+        primary: [
+          { x: 0, y: 0,  z: 50, time: 0 },
+          { x: 0, y: 200, z: 50, time: 40 },
+        ],
+        others: [[
+          { x: 40, y: 0, z: 50, time: 0 },
+          { x: 40, y: 200, z: 50, time: 40 },
+        ]],
+        safety_radius: 8.0, max_speed_mps: 25.0, max_climb_mps: 8.0,
+        no_fly_zones: null, resolve: false,
+      },
+      geofence: {
+        primary: [
+          { x: -50, y: -50, z: 30, time: 0 },
+          { x: 100, y: 50,  z: 30, time: 40 },
+        ],
+        others: [],
+        safety_radius: 8.0, max_speed_mps: 25.0, max_climb_mps: 8.0,
+        no_fly_zones: {
+          type: "FeatureCollection", features: [{
+            type: "Feature",
+            properties: { name: "Restricted A", severity: "CRITICAL", min_alt_m: 0, max_alt_m: 120 },
+            geometry: { type: "Polygon", coordinates: [[]] },
+          }],
+        },
+        resolve: false,
+      },
+      resolved: {
+        primary: [
+          { x: 0,   y: 0, z: 30, time: 0 },
+          { x: 200, y: 0, z: 30, time: 40 },
+        ],
+        others: [[
+          { x: 100, y: 0, z: 30, time: -200 },
+          { x: 100, y: 0, z: 30, time: 600 },
+        ]],
+        safety_radius: 8.0, max_speed_mps: 200.0, max_climb_mps: 200.0,
+        no_fly_zones: null, resolve: true,
+      },
+    };
+
+    // The geofence demo needs a polygon — convert ENU rectangle to lon/lat
+    // approximation. We'll cheat by sending it as already-ENU mission but
+    // build the polygon directly client-side as a NoFlyZone in WGS84-like
+    // form: since /scene projects WGS84 → ENU using its own frame, we need
+    // to actually send WGS84 coordinates. So keep the demo simple: skip
+    // backend NFZ and inject a faux geofence in the rendered payload.
+    function injectGeofenceDemo(req) {
+      // Replace ENU → WGS84-ish so backend will project correctly.
+      // We anchor at (0,0) and treat 1° ≈ 111 km. Tiny scale.
+      const SCALE = 1 / 111320;
+      const toLatLon = (wp) => ({
+        lat: 28.6 + (wp.y ?? 0) * SCALE,
+        lon: 77.2 + (wp.x ?? 0) * SCALE,
+        alt: wp.z ?? 0,
+        time: wp.time,
+      });
+      req.primary = req.primary.map(toLatLon);
+      req.others = req.others.map(p => p.map(toLatLon));
+      req.no_fly_zones = {
+        type: "FeatureCollection", features: [{
+          type: "Feature",
+          properties: { name: "Restricted A", severity: "CRITICAL", min_alt_m: 0, max_alt_m: 120 },
+          geometry: { type: "Polygon", coordinates: [[
+            [77.2 + 20 * SCALE, 28.6 - 30 * SCALE],
+            [77.2 + 60 * SCALE, 28.6 - 30 * SCALE],
+            [77.2 + 60 * SCALE, 28.6 + 30 * SCALE],
+            [77.2 + 20 * SCALE, 28.6 + 30 * SCALE],
+            [77.2 + 20 * SCALE, 28.6 - 30 * SCALE],
+          ]]},
+        }],
+      };
+      return req;
+    }
+
+    async function loadDemo(name) {
+      const req = JSON.parse(JSON.stringify(demos[name]));
+      if (name === "geofence") injectGeofenceDemo(req);
+      try {
+        const res = await fetch(API + "/scene", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(req),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const payload = await res.json();
+        applyScene(payload);
+        toast(`Loaded: ${name}`);
+      } catch (e) {
+        toast(`Failed to load: ${e.message}`);
+      }
+    }
+
+    function toast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      setTimeout(() => t.classList.remove("show"), 2200);
+    }
+
+    // ── Controls wiring ──────────────────────────────────────────────────
+    document.querySelectorAll("#demo-picker button").forEach(btn => {
+      btn.addEventListener("click", () => loadDemo(btn.dataset.demo));
+    });
+
+    document.getElementById("play").addEventListener("click", () => {
+      playing = !playing;
+      document.getElementById("play").textContent = playing ? "⏸ Pause" : "▶ Play";
+    });
+    document.getElementById("restart").addEventListener("click", () => { tNow = tStart; });
+    document.getElementById("scrubber").addEventListener("input", (e) => {
+      const f = e.target.value / 1000;
+      tNow = tStart + f * (tEnd - tStart);
+      playing = false;
+      document.getElementById("play").textContent = "▶ Play";
+    });
+    document.getElementById("speed-btn").addEventListener("click", (e) => {
+      const order = [0.5, 1, 2, 4];
+      const next = order[(order.indexOf(speed) + 1) % order.length];
+      speed = next;
+      e.target.textContent = `${speed}x`;
+    });
+
+    // Auto-load the first demo so something is on screen
+    loadDemo("crossing");
+  </script>
+</body>
+</html>

@@ -1,0 +1,120 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uav-deconfliction"
+version = "0.4.0"
+description = "Strategic + tactical UAV deconfliction with closed-form CCD, R-tree pruning, probabilistic conflict, geofence enforcement, MAVLink replay, and a 3-tier resolver."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Tanmay Singh" }]
+keywords = ["uav", "drone", "deconfliction", "utm", "ccd", "mavlink", "airspace"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Topic :: Scientific/Engineering :: GIS",
+]
+
+dependencies = [
+  "numpy>=1.21.0",
+  "scipy>=1.9.0",
+  "matplotlib>=3.5.0",
+  "rtree>=1.0.0",
+  "pyproj>=3.4.0",
+  "shapely>=2.0.0",
+  "pymavlink>=2.4.40",
+  "fastapi>=0.110.0",
+  "uvicorn[standard]>=0.27.0",
+  "pydantic>=2.5.0",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg2-binary>=2.9.0"]
+dev = [
+  "pytest>=8.0.0",
+  "pytest-cov>=6.0.0",
+  "httpx>=0.27.0",
+  "hypothesis>=6.100.0",
+  "ruff>=0.5.0",
+  "mypy>=1.10.0",
+  "mkdocs>=1.6.0",
+  "mkdocs-material>=9.5.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/your-handle/UAV_deconfliction_system"
+Documentation = "https://your-handle.github.io/UAV_deconfliction_system"
+Issues = "https://github.com/your-handle/UAV_deconfliction_system/issues"
+
+[project.scripts]
+uav-deconflict = "main:main"
+uav-bridge = "px4_sitl_bridge:_cli"
+
+# ──────────────────────────────────────────────────────────────────────────
+#  setuptools — flat layout, only ship the modules we author
+# ──────────────────────────────────────────────────────────────────────────
+[tool.setuptools]
+py-modules = [
+  "main",
+  "conflict_checker",
+  "geo",
+  "geofence",
+  "mavlink_replay",
+  "resolver",
+  "api",
+  "storage",
+  "px4_sitl_bridge",
+  "sample_data",
+  "visualization",
+]
+
+# ──────────────────────────────────────────────────────────────────────────
+#  Ruff — lint + format
+# ──────────────────────────────────────────────────────────────────────────
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+exclude = ["visualizations", "data", "web", "docs", ".git"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM"]
+ignore = [
+  "E501",   # we let ruff format handle long lines
+  "B008",   # FastAPI Depends() pattern uses default-arg function calls
+  "B905",   # zip(…, strict=False) is fine here; we always pass equal-length iters
+  "N803",   # allow API param names like `lat`, `lon` matching field names
+  "N806",   # allow uppercase locals (A, B, C in CCD math)
+  "SIM105", # bare-except cleanup paths are intentional in this codebase
+  "SIM117", # nested with: blocks are clearer with two indentation levels
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011", "N802"]
+
+# ──────────────────────────────────────────────────────────────────────────
+#  Mypy — type checking (loose; tighten over time)
+# ──────────────────────────────────────────────────────────────────────────
+[tool.mypy]
+python_version = "3.10"
+warn_unused_ignores = true
+warn_redundant_casts = true
+ignore_missing_imports = true
+check_untyped_defs = false
+exclude = ["tests/", "visualizations/", "data/", "web/", "docs/"]
+
+# ──────────────────────────────────────────────────────────────────────────
+#  Pytest
+# ──────────────────────────────────────────────────────────────────────────
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+filterwarnings = [
+  "ignore::PendingDeprecationWarning",
+  "ignore::DeprecationWarning:starlette.*",
+]

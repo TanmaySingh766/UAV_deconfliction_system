@@ -1,0 +1,10 @@
+__pycache__
+*.pyc
+.pytest_cache
+visualizations/
+*.sqlite
+.git
+.venv
+venv
+.idea
+.vscode
